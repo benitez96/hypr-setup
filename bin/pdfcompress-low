@@ -1,32 +1,136 @@
 #!/bin/bash
 
-# Compress PDF with low quality (ebook settings)
-# Usage: pdfcompress-low [--no-sandbox] input.pdf output.pdf
+# Adaptive PDF compression
+# Usage: pdfcompress [--no-sandbox] input.pdf output.pdf
 
-# Ghostscript never sees anything but the input file. See pdf-sandbox.
 source "$(dirname "$(readlink -f "$0")")/pdf-sandbox"
 
 sandbox_flags "$@"
 set -- "${sandbox_args[@]}"
 
 if [ "$#" -ne 2 ]; then
-  echo "Usage: $0 [--no-sandbox] <input.pdf> <output.pdf>"
-  exit 1
+    echo "Usage: $0 [--no-sandbox] <input.pdf> <output.pdf>"
+    exit 1
 fi
 
-staging=$(mktemp -d)
+input="$1"
+output="$2"
+
+staging=$(mktemp -d) || exit 1
 trap 'rm -rf "$staging"' EXIT
 
-sandbox_input "$1"
+sandbox_input "$input"
 sandbox_output "$staging"
 
-# /ebook already implies sRGB; pinning it keeps a preset change from bringing
-# back UseDeviceIndependentColor, which rasterises transparency and drops every
-# image that has an /SMask. See pdfcompress-medium, where it was doing exactly
-# that.
-sandbox_run gs -sDEVICE=pdfwrite -dCompatibilityLevel=1.4 -dPDFSETTINGS=/ebook \
-  -dColorConversionStrategy=/sRGB \
-  -dNOPAUSE -dQUIET -dBATCH -dSAFER \
-  -sOutputFile="$sandbox_out/compressed.pdf" "$sandbox_path" || exit 1
+# Detect oversized scanned pages.
+is_oversized_scan() {
+    local info images
 
-mv "$staging/compressed.pdf" "$2"
+    info=$(LC_ALL=C sandbox_run pdfinfo \
+        -f 1 -l 2147483647 "$sandbox_path") || return 1
+
+    images=$(LC_ALL=C sandbox_run pdfimages \
+        -list "$sandbox_path") || return 1
+
+    printf '%s\n%s\n' "$info" "$images" | awk '
+        $1 == "Pages:" {
+            total = $2
+        }
+
+        $1 == "Page" && $3 == "size:" {
+            p = $2
+            area[p] = $4 * $6
+
+            if ($4 >= 1000 && $6 >= 1000 && ($4 >= 1600 || $6 >= 1600))
+                big[p] = 1
+        }
+
+        $1 ~ /^[0-9]+$/ && $3 == "image" && $13 > 0 && $14 > 0 {
+            p = $1
+
+            image_area = ($4 * 72 / $13) * ($5 * 72 / $14)
+
+            if (area[p] > 0 && image_area >= 0.8 * area[p] && image_area <= 1.2 * area[p])
+                full[p] = 1
+        }
+
+        END {
+            if (total < 1)
+                exit 1
+
+            for (i = 1; i <= total; i++)
+                if (!big[i] || !full[i])
+                    exit 1
+
+            exit 0
+        }
+    '
+}
+
+# Common Ghostscript parameters.
+gs_args=(
+    -sDEVICE=pdfwrite
+    -dCompatibilityLevel=1.4
+    -dPDFSETTINGS=/ebook
+    -dColorConversionStrategy=/sRGB
+
+    -dNOPAUSE
+    -dQUIET
+    -dBATCH
+    -dSAFER
+
+    -dDownsampleColorImages=true
+    -dDownsampleGrayImages=true
+
+    -dColorImageDownsampleType=/Bicubic
+    -dGrayImageDownsampleType=/Bicubic
+
+    -dColorImageResolution=150
+    -dGrayImageResolution=150
+
+    -dColorImageDownsampleThreshold=1.0
+    -dGrayImageDownsampleThreshold=1.0
+)
+
+# Normalize oversized scanned documents.
+if is_oversized_scan; then
+    echo "[pdfcompress] Oversized scanned PDF detected."
+    echo "[pdfcompress] Normalizing pages to A4."
+
+    gs_args+=(
+        -sPAPERSIZE=a4
+        -dFIXEDMEDIA
+        -dPDFFitPage
+        -dAutoRotatePages=/None
+    )
+else
+    echo "[pdfcompress] Standard compression."
+fi
+
+# Compress inside sandbox.
+sandbox_run gs "${gs_args[@]}" \
+    -sOutputFile="$sandbox_out/compressed.pdf" \
+    "$sandbox_path" || exit 1
+
+# Never return a file larger than the original.
+original_size=$(stat -c%s -- "$input") || exit 1
+compressed_size=$(stat -c%s -- "$staging/compressed.pdf") || exit 1
+
+if (( compressed_size < original_size )); then
+    mv -- "$staging/compressed.pdf" "$output" || exit 1
+    final_size=$compressed_size
+else
+    echo "[pdfcompress] Compression did not reduce size."
+    cp -- "$input" "$staging/original.pdf" || exit 1
+    mv -- "$staging/original.pdf" "$output" || exit 1
+    final_size=$original_size
+fi
+
+# Compression report.
+awk -v before="$original_size" -v after="$final_size" '
+    BEGIN {
+        printf "Original:    %.2f MiB\n", before / 1048576
+        printf "Final:       %.2f MiB\n", after / 1048576
+        printf "Reduction:   %.2f%%\n", (1 - after / before) * 100
+    }
+'

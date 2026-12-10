@@ -14,7 +14,7 @@ hl.window_rule({
     name  = "default-opacity",
     match = { class = ".*" },
 
-    opacity = "0.97 0.9",
+    opacity = "1 1",
 })
 
 -- Fix some dragging issues with XWayland
