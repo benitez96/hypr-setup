@@ -1,0 +1,14 @@
+#!/bin/bash
+
+# Toggle mako's do-not-disturb mode. notify-send stays visible in that mode
+# (default/mako/core.ini), so the confirmation below always shows.
+
+makoctl mode -t do-not-disturb >/dev/null
+
+if makoctl mode | grep -qx 'do-not-disturb'; then
+  notify-send -u low "󰂛    Silenced notifications"
+else
+  notify-send -u low "󰂚    Enabled notifications"
+fi
+
+pkill -RTMIN+10 waybar

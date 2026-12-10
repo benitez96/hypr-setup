@@ -4,62 +4,32 @@
   "position": "top",
   "spacing": 0,
   "height": 26,
-  // hyprland/workspaces is the only module that knows which workspaces are
-  // empty (its .empty class, used in style.css). ext/workspaces cannot: the
-  // ext-workspace protocol only reports active/urgent/hidden, window counts are
-  // not part of it -- so every workspace looked identical.
-  //
-  // The trade-off: clicking a workspace does nothing. This module switches by
-  // sending the legacy "dispatch workspace N" over Hyprland's IPC, which the
-  // Lua config manager parses as Lua and rejects ("')' expected near '5'").
-  // Upstream: Waybar #5008, and Hyprland declined a compatibility flag. When
-  // waybar starts sending hl.dsp.focus({ workspace = N }), clicks come back on
-  // their own. Keyboard switching (SUPER + 1..0, SUPER + TAB, SUPER + scroll)
-  // is unaffected.
-  //
-  // To trade the empty/occupied distinction back for working clicks, put
-  // "ext/workspaces" here again.
   "modules-left": ["custom/hypr", "hyprland/workspaces"],
-  "modules-center": ["clock", "custom/update", "custom/screenrecording-indicator"],
+  "modules-center": [
+    "clock",
+    "custom/update",
+    "custom/idle-indicator",
+    "custom/notification-silencing-indicator"
+  ],
   "modules-right": [
-    "group/tray-expander",
+    "group/apps",
+    "tray",
     "bluetooth",
     "network",
     "pulseaudio",
     "cpu",
     "battery"
   ],
-  // Kept for reference / rollback -- see the note on modules-left. This one has
-  // working clicks but no way to tell an empty workspace from an occupied one.
-  "ext/workspaces": {
-    "format": "{icon}",
-    // Clicks do nothing unless mapped: activate = switch to that workspace.
-    "on-click": "activate",
-    "sort-by-id": true,
-    // Without this only the visible workspace is shown: in ext-workspace terms
-    // every workspace that is not on screen counts as hidden.
-    "ignore-hidden": false,
-    "format-icons": {
-      "default": "",
-      "1": "1",
-      "2": "2",
-      "3": "3",
-      "4": "4",
-      "5": "5",
-      "6": "6",
-      "7": "7",
-      "8": "8",
-      "9": "9",
-      "10": "0",
-      "active": "󱓻"
-    }
-  },
-
   // Workspaces 1-5 are made permanent by Hyprland itself
   // (config/hypr/workspaces.lua), not by this module's persistent-workspaces:
   // waybar picks the rules up on its own ("Loading persistent workspaces from
   // Hyprland workspace rules" in its log), so declaring them twice would be
   // redundant.
+  //
+  // Clicking a workspace switches to it: waybar 0.16 dispatches
+  // hl.dsp.focus({ workspace = N }), which the Lua config accepts
+  // (Waybar #5008). It is also the only workspaces module that knows which
+  // workspaces are empty (the .empty class in style.css).
   "hyprland/workspaces": {
     "sort-by": "id",
     "format": "{icon}",
@@ -76,6 +46,43 @@
       "9": "9",
       "10": "0",
       "active": "󱓻"
+    }
+  },
+  // Open apps, hidden behind the arrow until it is clicked. Reveal-on-hover
+  // made the arrow look dead.
+  "group/apps": {
+    "orientation": "inherit",
+    "drawer": {
+      "click-to-reveal": true,
+      // The arrow points left, so the icons slide out on its left.
+      "transition-left-to-right": false,
+      "transition-duration": 400,
+      "children-class": "apps-child"
+    },
+    "modules": ["custom/expand-icon", "wlr/taskbar"]
+  },
+  "custom/expand-icon": {
+    "format": "",
+    "tooltip": false
+  },
+  // One button per app, with its real icon ("*" squashes every app's windows
+  // into a single button); a click brings it forward, switching workspace if
+  // needed.
+  "wlr/taskbar": {
+    "format": "{icon}",
+    "squash-list": ["*"],
+    "icon-size": 14,
+    "tooltip-format": "{title}",
+    "on-click": "activate",
+    "on-click-middle": "close",
+    // Webapps (launch-webapp) open as "<browser>-<host>__-Default", which
+    // matches no .desktop file, so they would get a generic icon. Map each one
+    // to its desktop entry (~/.local/share/applications/<id>.desktop). The id
+    // must have no spaces: waybar splits app ids on whitespace, so
+    // "Youtube Music" was looked up as "Youtube" and got YouTube's icon.
+    "app_ids-mapping": {
+      "brave-music.youtube.com__-Default": "Youtube-Music",
+      "brave-youtube.com__-Default": "YouTube"
     }
   },
   "custom/hypr": {
@@ -139,6 +146,7 @@
     "tooltip-format-charging": "{power:>1.0f}W↑ {capacity}%",
     "interval": 5,
     "on-click": "menu power",
+    "on-click-right": "notify-send -u low \"$(battery-status)\"",
     "states": {
       "warning": 20,
       "critical": 10
@@ -146,6 +154,7 @@
   },
   "bluetooth": {
     "format": "",
+    "format-off": "󰂲",
     "format-disabled": "󰂲",
     "format-connected": "󰂱",
     "format-no-controller": "",
@@ -160,25 +169,23 @@
     "scroll-step": 5,
     "format-muted": "",
     "format-icons": {
+      "headphone": "",
+      "headset": "",
       "default": ["", "", ""]
     }
   },
-  "group/tray-expander": {
-    "orientation": "inherit",
-    "drawer": {
-      "transition-duration": 600,
-      "children-class": "tray-group-item"
-    },
-    "modules": ["custom/expand-icon", "tray"]
+  // Hidden unless active. Signals match the toggles: toggle-idle sends
+  // RTMIN+9, toggle-notification-silencing RTMIN+10.
+  "custom/idle-indicator": {
+    "exec": "~/.local/share/hypr/default/waybar/indicators/idle.sh",
+    "on-click": "toggle-idle",
+    "signal": 9,
+    "return-type": "json"
   },
-  "custom/expand-icon": {
-    "format": "",
-    "tooltip": false
-  },
-  "custom/screenrecording-indicator": {
-    "on-click": "notify-send 'Screen recording' 'Feature removed'",
-    "exec": "~/.local/share/hypr/default/waybar/indicators/screen-recording.sh",
-    "signal": 8,
+  "custom/notification-silencing-indicator": {
+    "exec": "~/.local/share/hypr/default/waybar/indicators/notification-silencing.sh",
+    "on-click": "toggle-notification-silencing",
+    "signal": 10,
     "return-type": "json"
   },
   "tray": {

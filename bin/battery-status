@@ -1,0 +1,28 @@
+#!/bin/bash
+
+# One-line battery summary (percentage, time left/to full, draw, capacity)
+# for a notification.
+
+info=$(upower -i "$(upower -e | grep BAT | head -n1)")
+
+percentage=$(awk '/percentage/ { print int($2); exit }' <<<"$info")
+state=$(awk '/state/ { print $2; exit }' <<<"$info")
+capacity=$(awk '/energy-full:/ { printf "%d", $2; exit }' <<<"$info")
+rate=$(awk '/energy-rate/ { r = sprintf("%.1f", $2); sub(/\.0$/, "", r); print r; exit }' <<<"$info")
+remaining=$(awk '/time to (empty|full)/ {
+  value = $4; unit = $5
+  if (unit ~ /^minute/) { printf "%dm", int(value) }
+  else {
+    h = int(value); m = int((value - h) * 60)
+    if (m > 0) printf "%dh %dm", h, m; else printf "%dh", h
+  }
+  exit
+}' <<<"$info")
+
+case $state in
+charging) when="${remaining:-?} to full" ;;
+discharging) when="${remaining:-?} left" ;;
+*) when="${state//-/ }" ;;
+esac
+
+echo "󰁹    Battery ${percentage}%  ·  ${when}  ·   ${rate}W / ${capacity}Wh"

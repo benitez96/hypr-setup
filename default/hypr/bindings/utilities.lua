@@ -24,9 +24,7 @@ end, { desc = "Toggle window transparency" })
 -- Notifications
 hl.bind("SUPER + COMMA", hl.dsp.exec_cmd("makoctl dismiss"), { desc = "Dismiss last notification" })
 hl.bind("SUPER + SHIFT + COMMA", hl.dsp.exec_cmd("makoctl dismiss --all"), { desc = "Dismiss all notifications" })
-hl.bind("SUPER + CTRL + COMMA",
-    hl.dsp.exec_cmd([[makoctl mode -t do-not-disturb && makoctl mode | grep -q 'do-not-disturb' && notify-send "Silenced notifications" || notify-send "Enabled notifications"]]),
-    { desc = "Toggle silencing notifications" })
+hl.bind("SUPER + CTRL + COMMA", hl.dsp.exec_cmd("toggle-notification-silencing"), { desc = "Toggle silencing notifications" })
 hl.bind("SUPER + ALT + COMMA", hl.dsp.exec_cmd("makoctl invoke"), { desc = "Invoke last notification" })
 hl.bind("SUPER + SHIFT + ALT + COMMA", hl.dsp.exec_cmd("makoctl restore"), { desc = "Restore last notification" })
 
